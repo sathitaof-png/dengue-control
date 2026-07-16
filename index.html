@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Dengue Mission Control 0-28</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600&display=swap');
+        body { font-family: 'Sarabun', sans-serif; background: #f8f9fa; margin: 0; overflow: hidden; height: 100dvh; }
+        .nav-tabs { background: white; border-bottom: 1px solid #dee2e6; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+        .nav-link { cursor: pointer; font-weight: 600; color: #4b5563; border: none !important; font-size: 14px; }
+        .nav-link.active { color: #2563eb !important; border-bottom: 3px solid #2563eb !important; }
+        
+        .page-content { display: none; height: calc(100dvh - 42px); }
+        .page-content.active { display: flex; }
+        
+        .sidebar { width: 420px; min-width: 420px; background: white; border-right: 1px solid #ddd; overflow-y: auto; padding: 15px; height: 100%; }
+        #map { flex-grow: 1; z-index: 1; height: 100%; width: 100%; }
+        
+        .custom-icon { background: none; border: none; }
+        
+        .fog-gen1 { fill: #f97316; fill-opacity: 0.3; stroke: #ea580c; stroke-width: 2; animation: blinker 2s linear infinite; }
+        .fog-gen2 { fill: #ef4444; fill-opacity: 0.3; stroke: #dc2626; stroke-width: 2; animation: blinker 2s linear infinite; }
+        .fog-success { fill: #22c55e; fill-opacity: 0.3; stroke: #16a34a; stroke-width: 2; }
+        
+        @keyframes blinker { 50% { fill-opacity: 0.05; stroke-opacity: 0.3; } }
+
+        .step-cell { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 9px; text-align: center; padding: 2px; flex: 1; cursor: pointer; }
+        .step-cell.done { background: #06b6d4; color: white; border-color: #0891b2; }
+
+        .gen-container { background: white; padding: 15px; border-radius: 8px; overflow-x: auto; width: 100%; max-height: calc(100dvh - 120px); -webkit-overflow-scrolling: touch; }
+        .table-gen { border-collapse: separate; border-spacing: 0; font-size: 11px; width: max-content; }
+        .table-gen th, .table-gen td { border-bottom: 1px solid #cbd5e1; border-right: 1px solid #cbd5e1; text-align: center; vertical-align: middle; padding: 6px 4px; min-width: 40px; height: 32px; }
+        .table-gen th { border-top: 1px solid #cbd5e1; background: #f1f5f9; }
+        .table-gen td:first-child, .table-gen th:first-child { border-left: 1px solid #cbd5e1; }
+        
+        .sticky-col { position: sticky; left: 0; background: #f8fafc !important; z-index: 2; border-right: 2px solid #94a3b8 !important; width: 180px; min-width: 180px; text-align: left !important; padding-left: 10px !important; box-shadow: 2px 0 5px rgba(0,0,0,0.05); font-weight: 600; color: #334155; }
+        .bg-head { background-color: #0ea5e9 !important; color: white !important; font-size: 14px; text-align: left !important; padding-left: 15px !important; }
+        
+        .cell-click { cursor: pointer; transition: 0.2s; }
+        .cell-click:hover { background-color: #e2e8f0; }
+        .cell-click.active { background: #22c55e !important; color: white; box-shadow: inset 0 0 5px rgba(0,0,0,0.1); }
+        .cell-click.active::after { content: '✔'; font-weight: bold; font-size: 12px; }
+        
+        .cell-input { width: 100%; height: 100%; border: none; text-align: center; outline: none; background: #fff; font-size: 11px; color: #0f172a; padding: 2px; border-radius: 3px; }
+        .cell-input:focus { background: #e0f2fe; box-shadow: inset 0 0 0 1px #38bdf8; }
+        .text-input-act { text-align: left !important; padding-left: 5px !important; }
+
+        .chart-title { font-size: 11px; font-weight: bold; color: #64748b; text-align: center; margin-bottom: 5px; }
+        
+        @media (max-width: 768px) {
+            body { overflow: auto; height: auto; }
+            #map-page { flex-direction: column-reverse; height: auto !important; }
+            #map { height: 50vh !important; min-height: 350px; width: 100%; flex-grow: 0; }
+            .sidebar { width: 100% !important; min-width: 100% !important; height: auto !important; border-right: none; border-top: 2px solid #ddd; }
+            .page-content { height: auto !important; }
+            .gen-container { max-height: 70vh !important; }
+            .nav-tabs { font-size: 12px; }
+            .nav-link { padding: 8px 10px; font-size: 12px; }
+        }
+
+        @media print {
+            @page { size: A4 landscape; margin: 10mm; }
+            body { background: white; overflow: visible; }
+            .nav-tabs, .sidebar, .btn, .spinner-border, form { display: none !important; }
+            .page-content { display: block !important; height: auto !important; padding: 0 !important; background: white !important; }
+            #gen-page { padding: 0 !important; }
+            .gen-container { box-shadow: none !important; border: none !important; padding: 0 !important; max-height: none !important; overflow: visible !important; width: 100% !important; }
+            .table-gen { width: 100% !important; font-size: 9px !important; }
+            .table-gen th, .table-gen td { padding: 2px 1px !important; height: 20px !important; min-width: auto !important; border-color: #000 !important; }
+            .sticky-col { position: static !important; width: auto !important; min-width: auto !important; box-shadow: none !important; border-right: 1px solid #000 !important; }
+            .bg-head { background-color: #ccc !important; color: #000 !important; }
+            .bg-warning { background-color: #eee !important; -webkit-print-color-adjust: exact; }
+            .cell-click.active { background-color: #ccc !important; color: #000 !important; -webkit-print-color-adjust: exact; }
+        }
+    </style>
+</head>
+<body>
+
+<ul class="nav nav-tabs nav-fill shadow-sm">
+    <li class="nav-item"><a class="nav-link active" onclick="switchPage('map-page')">DENGUE MISSION CONTROL</a></li>
+    <li class="nav-item"><a class="nav-link" onclick="switchPage('gen-page')">ONE PAGE ONLINE (0-28 วัน)</a></li>
+    <li class="nav-item"><a class="nav-link" onclick="switchPage('summary-page')">สรุปภาพรวมผู้ป่วย (Dashboard)</a></li>
+</ul>
+
+<div id="map-page" class="page-content active">
+    <aside class="sidebar">
+        <div class="text-center mb-3 p-3 bg-light rounded border shadow-sm">
+            <i class="fas fa-calendar-alt text-primary fs-2 mb-2"></i>
+            <div class="fw-bold text-muted small mb-2">เลือกปี พ.ศ. ที่ต้องการแสดงผล</div>
+            <select id="filterYear" class="form-select mx-auto fw-bold text-center text-primary border-primary" style="max-width: 200px;" onchange="loadData()">
+                <option value="2568">ปี 2568</option><option value="2569" selected>ปี 2569</option>
+                <option value="2570">ปี 2570</option><option value="2571">ปี 2571</option><option value="2572">ปี 2572</option>
+            </select>
+        </div>
+
+        <form id="pForm" class="card p-3 mb-3 border-0 shadow-sm">
+            <div class="d-flex justify-content-between mb-2">
+                <span class="small fw-bold">1. ตำแหน่งพิกัดบ้าน</span>
+                <button type="button" class="btn btn-primary btn-sm py-0" onclick="getGPS()" style="font-size: 10px;">พิกัดปัจจุบัน</button>
+            </div>
+            <div class="row g-1 mb-2">
+                <div class="col-6"><input type="text" id="lat" name="lat" class="form-control form-control-sm" placeholder="Lat" readonly required></div>
+                <div class="col-6"><input type="text" id="lng" name="lng" class="form-control form-control-sm" placeholder="Lng" readonly required></div>
+            </div>
+            <span class="small fw-bold mb-2 d-block">2. ข้อมูลผู้ป่วย</span>
+            <div class="row g-1 mb-2">
+                <div class="col-8"><input type="text" name="name" class="form-control form-control-sm" placeholder="ชื่อ-นามสกุล" required></div>
+                <div class="col-4">
+                  <select name="year" class="form-select form-select-sm">
+                    <option>2568</option><option selected>2569</option><option>2570</option><option>2571</option><option>2572</option>
+                  </select>
+                </div>
+            </div>
+            <div class="row g-1 mb-2">
+                <div class="col-4"><select name="gender" class="form-select form-select-sm"><option>ชาย</option><option>หญิง</option></select></div>
+                <div class="col-4"><input type="number" name="age" class="form-control form-control-sm" placeholder="อายุ"></div>
+                <div class="col-4"><input type="text" name="job" class="form-control form-control-sm" placeholder="อาชีพ"></div>
+            </div>
+            <div class="row g-1 mb-2">
+                <div class="col-4"><input type="text" name="addressNo" class="form-control form-control-sm" placeholder="บ้านเลขที่"></div>
+                <div class="col-4"><input type="text" name="moo" class="form-control form-control-sm" placeholder="หมู่ที่" required></div>
+                <div class="col-4"><input type="text" name="tambon" class="form-control form-control-sm" placeholder="ตำบล" required></div>
+            </div>
+            <div class="row g-1 mb-2">
+                <div class="col-6"><select name="diagnosis" class="form-select form-select-sm"><option value="DF">DF (ไข้เดงกี)</option><option value="DHF">DHF</option></select></div>
+                <div class="col-6"><input type="text" name="treatmentPlace" class="form-control form-control-sm" placeholder="สถานที่รักษา"></div>
+            </div>
+            <div class="row g-1 mb-3">
+                <div class="col-6"><label style="font-size:10px;">วันเริ่มป่วย</label><input type="date" name="startDate" class="form-control form-control-sm"></div>
+                <div class="col-6"><label style="font-size:10px;color:red;">วันพบเคส (D0)</label><input type="date" name="foundDate" class="form-control form-control-sm" required></div>
+            </div>
+            <button type="button" class="btn btn-primary w-100 btn-sm fw-bold shadow-sm" onclick="saveData()">เพิ่มเคสและแจ้งเตือนทีม</button>
+        </form>
+
+        <div class="card p-3 mb-3 shadow-sm border-0">
+            <h6 class="fw-bold border-bottom pb-2 mb-3 text-primary"><i class="fas fa-chart-pie me-1"></i> แดชบอร์ด</h6>
+            
+            <div class="chart-title">สัดส่วนการวินิจฉัยโรค (DX)</div>
+            <div style="height:110px" class="mb-3"><canvas id="chartDx"></canvas></div>
+            
+            <div class="row mt-2">
+                <div class="col-6">
+                    <div class="chart-title">สัดส่วนเพศ</div>
+                    <div style="height:80px"><canvas id="chartGen"></canvas></div>
+                </div>
+                <div class="col-6">
+                    <div class="chart-title">จำแนกตามตำบล</div>
+                    <div style="height:80px"><canvas id="chartTambon"></canvas></div>
+                </div>
+            </div>
+
+            <div class="row mt-3">
+                <div class="col-6">
+                    <div class="chart-title">จำแนกตามหมู่บ้าน</div>
+                    <div style="height:90px"><canvas id="chartMoo"></canvas></div>
+                </div>
+                <div class="col-6">
+                    <div class="chart-title">จำแนกตามอาชีพ</div>
+                    <div style="height:90px"><canvas id="chartJob"></canvas></div>
+                </div>
+            </div>
+            
+            <div class="mt-3">
+                <div class="chart-title">สถิติจำนวนผู้ป่วยแยกตามช่วงอายุ</div>
+                <div style="height:100px"><canvas id="chartAge"></canvas></div>
+            </div>
+        </div>
+        <div id="listArea"></div>
+    </aside>
+    <div id="map"></div>
+</div>
+
+<div id="gen-page" class="page-content flex-column p-4" style="overflow-y:auto; background:#f1f5f9;">
+    <div class="d-flex flex-wrap justify-content-between mb-3 align-items-center bg-white p-3 rounded shadow-sm border gap-2">
+        <h5 class="fw-bold m-0"><i class="fas fa-clipboard-list text-primary"></i> One Page Online: แผนผังควบคุมโรค</h5>
+        <div class="d-flex flex-wrap gap-2 w-100 w-md-auto justify-content-end">
+            <select id="selPatient" class="form-select form-select-sm border-primary" style="width:280px; max-width:100%;" onchange="drawDetailedTable()"></select>
+            <button class="btn btn-primary btn-sm fw-bold px-3 shadow-sm" onclick="commitGenData()"><i class="fas fa-save"></i> บันทึกข้อมูล</button>
+            <button class="btn btn-success btn-sm fw-bold px-3 shadow-sm" onclick="exportExcel()"><i class="fas fa-file-excel"></i> ส่งออก Excel</button>
+            <button class="btn btn-secondary btn-sm fw-bold px-3 shadow-sm" onclick="window.print()"><i class="fas fa-print"></i> พิมพ์ (A4)</button>
+        </div>
+    </div>
+    <div id="genDetailArea" class="gen-container shadow-sm border">
+        <div class="text-center text-muted py-5"><i class="fas fa-hand-pointer fs-1 mb-2"></i><br>กรุณาเลือกชื่อผู้ป่วยจากเมนูด้านบน</div>
+    </div>
+</div>
+
+<div id="summary-page" class="page-content flex-column p-4" style="overflow-y:auto; background:#f8fafc; width:100%;">
+    <h4 class="fw-bold mb-4 text-primary"><i class="fas fa-chart-line"></i> แดชบอร์ดสรุปจำนวนผู้ป่วยไข้เลือดออกภาพรวม</h4>
+    <div class="row">
+        <div class="col-md-4 mb-4">
+            <div class="card p-3 shadow-sm border-0 h-100">
+                <h6 class="chart-title fs-6">สถิติรายปี พ.ศ. (สะสมทั้งหมด)</h6>
+                <div style="height:250px"><canvas id="sumChartYear"></canvas></div>
+            </div>
+        </div>
+        <div class="col-md-8 mb-4">
+            <div class="card p-3 shadow-sm border-0 h-100">
+                <h6 class="chart-title fs-6">สถิติรายเดือน (ทุกปีสะสม)</h6>
+                <div style="height:250px"><canvas id="sumChartMonth"></canvas></div>
+            </div>
+        </div>
+    </div>
+    <div class="row">
+        <div class="col-md-12">
+            <div class="card p-3 shadow-sm border-0">
+                <h6 class="chart-title fs-6">สถิติแยกตามตำบล (สะสมทั้งหมด)</h6>
+                <div style="height:300px"><canvas id="sumChartTambon"></canvas></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    // ==========================================
+    // ⚠️ นำ URL ของ Google Apps Script ที่ได้มาใส่ที่นี่:
+    // ==========================================
+    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbyltx73295B_dCg0RwCjKtFWZGrbV3d2-8t-3-wTXQwFxqIYyS0m65MQQgw4lslWNwR/exec"; 
+
+    // ฟังก์ชันช่วยเชื่อมต่อกับ Google Apps Script API
+    async function callAPI(action, payload = {}) {
+        try {
+            const response = await fetch(GAS_API_URL, {
+                method: "POST",
+                body: JSON.stringify({ action: action, data: payload }),
+                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                redirect: "follow"
+            });
+            const res = await response.json();
+            if (res.status === "error") throw new Error(res.message);
+            return res.data;
+        } catch (err) {
+            console.error("API Error:", err);
+            alert("เชื่อมต่อเซิร์ฟเวอร์ขัดข้อง: " + err.message);
+            throw err;
+        }
+    }
+
+    Chart.register(ChartDataLabels);
+    let map, mLayer, rLayer, allData = [], charts = {};
+    const homeIcon = L.divIcon({ html: '<i class="fas fa-home" style="color:red; font-size:24px; text-shadow: 1px 1px 2px rgba(255,255,255,0.8);"></i>', className: 'custom-icon', iconSize: [24, 24], iconAnchor: [12, 12] });
+
+    function switchPage(id) {
+        document.querySelectorAll('.page-content').forEach(p => p.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        if(id === 'map-page') setTimeout(() => map.invalidateSize(), 200);
+    }
+
+    function initMap() {
+        map = L.map('map').setView([15.0847, 102.2691], 14);
+        L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',{subdomains:['mt0','mt1','mt2','mt3']}).addTo(map);
+        mLayer = L.layerGroup().addTo(map); rLayer = L.layerGroup().addTo(map);
+     
+        map.on('click', e => {
+            document.getElementById('lat').value = e.latlng.lat.toFixed(6);
+            document.getElementById('lng').value = e.latlng.lng.toFixed(6);
+            mLayer.clearLayers(); L.marker(e.latlng, {icon: homeIcon}).addTo(mLayer);
+        });
+    }
+
+    function getGPS() {
+        if (!navigator.geolocation) {
+            alert("อุปกรณ์หรือเบราว์เซอร์นี้ไม่รองรับการดึงพิกัด GPS");
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(p => {
+            const pos = [p.coords.latitude, p.coords.longitude];
+            document.getElementById('lat').value = pos[0].toFixed(6);
+            document.getElementById('lng').value = pos[1].toFixed(6);
+            map.setView(pos, 17);
+            mLayer.clearLayers(); L.marker(pos, {icon: homeIcon}).addTo(mLayer);
+        }, err => {
+            alert("ไม่สามารถเข้าถึงตำแหน่ง GPS ได้ (กรุณาอนุญาตการเข้าถึงตำแหน่ง หรือกดเปิดเบราว์เซอร์จากภายนอกแอป Line/Facebook)");
+        }, {enableHighAccuracy: true});
+    }
+
+    function loadData() { 
+        callAPI('getPatientList').then(renderUI); 
+    }
+
+    function renderUI(rows) {
+        allData = rows;
+        mLayer.clearLayers(); rLayer.clearLayers();
+        const y = document.getElementById('filterYear').value;
+        const sel = document.getElementById('selPatient');
+        
+        const currentSelected = sel.value;
+        sel.innerHTML = '<option value="">-- เลือกชื่อผู้ป่วยเพื่อบันทึก One Page --</option>';
+        
+        let html = '';
+        let s = { dx:{DF:0, DHF:0}, gen:{ชาย:0, หญิง:0}, moo:{}, tambon:{}, age:[0,0,0,0], job:{} };
+        let globalSum = { year:{}, month:{}, tambon:{} };
+        const monthNames = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
+        let currentYearCases = [];
+        let today = new Date();
+
+        rows.forEach((r, i) => {
+            let yAll = r[21];
+            globalSum.year[yAll] = (globalSum.year[yAll] || 0) + 1;
+            let mAll = new Date(r[12]).getMonth();
+            globalSum.month[monthNames[mAll]] = (globalSum.month[monthNames[mAll]] || 0) + 1;
+            globalSum.tambon[r[9]] = (globalSum.tambon[r[9]] || 0) + 1;
+
+            sel.innerHTML += `<option value="${i}">${r[3]} (ม.${r[8]} ต.${r[9]})</option>`;
+            
+            if(r[21] == y) {
+                s.dx[r[20]]++; s.gen[r[4]]++; 
+                s.moo[r[8]] = (s.moo[r[8]] || 0) + 1;
+                s.tambon[r[9]] = (s.tambon[r[9]] || 0) + 1;
+                let jobName = r[6] || 'ไม่ระบุ';
+                s.job[jobName] = (s.job[jobName] || 0) + 1;
+
+                let a = parseInt(r[5]); if(a<=15) s.age[0]++; else if(a<=35) s.age[1]++; else if(a<=60) s.age[2]++; else s.age[3]++;
+                
+                const pos = [r[1], r[2]];
+                let foundDate = new Date(r[12]);
+                let diffTime = Math.abs(today - foundDate);
+                let diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+                
+                let circleClass = "", cardClass = "", statusLabel = "";
+                if (diffDays > 28) {
+                    circleClass = 'fog-success'; cardClass = 'border-success bg-success bg-opacity-10'; statusLabel = '<span class="badge bg-success ms-1">สำเร็จ</span>';
+                } else if (diffDays >= 15) {
+                    circleClass = 'fog-gen2'; cardClass = 'border-danger bg-danger bg-opacity-10'; statusLabel = '<span class="badge bg-danger ms-1">Gen 2</span>';
+                } else {
+                    circleClass = 'fog-gen1'; cardClass = 'border-warning bg-warning bg-opacity-10'; statusLabel = '<span class="badge bg-warning text-dark ms-1">Gen 1</span>';
+                }
+
+                L.circle(pos, {radius: 100, className: circleClass}).addTo(rLayer);
+              
+                let clusterInfoText = "", isCluster = false, linkedPatients = [];
+                currentYearCases.forEach(prevCase => {
+                    let dist = map.distance(L.latLng(pos[0], pos[1]), L.latLng(prevCase.pos[0], prevCase.pos[1]));
+                    if(dist > 0 && dist <= 500) { 
+                        isCluster = true;
+                        linkedPatients.push(`${prevCase.name} (${Math.round(dist)}ม.)`);
+                        L.polyline([pos, prevCase.pos], { color: '#ef4444', weight: 3, dashArray: '5, 5', opacity: 0.8 })
+                         .addTo(mLayer).bindTooltip(`ระยะห่าง ${Math.round(dist)} เมตร`, {sticky: true});
+                    }
+                });
+
+                if(isCluster) clusterInfoText = `<hr style="margin:5px 0;"><span style="color:red; font-size:11px;">⚠️ พบจุดเสี่ยงร่วม: ${linkedPatients.join(', ')}</span>`;
+                
+                currentYearCases.push({pos: pos, name: r[3], moo: r[8], tambon: r[9]});
+                L.marker(pos, {icon: homeIcon}).addTo(mLayer).bindTooltip(`<b>${r[3]} (ต.${r[9]})</b>${clusterInfoText}`);
+
+                const p = getPlanDates(r[12]);
+                let clusterBadge = isCluster ? `<span class="badge bg-warning text-dark float-end me-1" title="พบเคสในระยะใกล้เคียง"><i class="fas fa-exclamation-triangle"></i></span>` : '';
+                let clusterSubtext = isCluster ? `<div class="text-danger mb-1" style="font-size: 10px;"><b><i class="fas fa-link"></i> ลิงก์โรค:</b> ${linkedPatients.join(', ')}</div>` : '';
+                
+                html += `<div class="card p-2 mb-2 small shadow-sm border-start border-4 ${cardClass}">
+                    <div class="fw-bold">${r[3]} (ม.${r[8]} ต.${r[9]}) <span class="badge bg-primary float-end">${r[20]}</span>${clusterBadge}${statusLabel}</div>
+                    ${clusterSubtext}
+                    <div class="d-flex gap-1 mt-1">
+                        ${drawStepBtn(r[22], 0, p[0], r[14])} ${drawStepBtn(r[22], 3, p[3], r[15])} ${drawStepBtn(r[22], 7, p[7], r[16])}
+                        ${drawStepBtn(r[22], 14, p[14], r[17])} ${drawStepBtn(r[22], 21, p[21], r[18])} ${drawStepBtn(r[22], 28, p[28], r[19])}
+                    </div>
+                </div>`;
+            }
+        });
+        document.getElementById('listArea').innerHTML = html;
+        updateCharts(s, globalSum);
+        if (currentSelected && sel.querySelector(`option[value="${currentSelected}"]`)) {
+            sel.value = currentSelected;
+            drawDetailedTable();
+        }
+    }
+
+    function drawStepBtn(idx, day, plan, real) {
+        return `<div class="step-cell ${real?'done':''}" onclick="setActual('${idx}','${day}')">D${day}<br>${plan}<br>${real||'กด'}</div>`;
+    }
+
+    function setActual(idx, day) {
+        const defaultDate = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+        const v = prompt("ระบุวันที่ดำเนินการจริง:", defaultDate);
+        if(v) callAPI('updateSprayData', { index: idx, day: day, dateValue: v }).then(loadData);
+    }
+
+    function getPlanDates(d0) {
+        const b = new Date(d0);
+        const m = {};
+        [0, 3, 7, 14, 21, 28].forEach(n => { 
+            let d = new Date(b); 
+            d.setDate(b.getDate() + n); 
+            m[n] = d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); 
+        });
+        return m;
+    }
+
+    function drawDetailedTable() {
+        const idx = document.getElementById('selPatient').value;
+        if(!idx) {
+            document.getElementById('genDetailArea').innerHTML = '<div class="text-center text-muted py-5"><i class="fas fa-hand-pointer fs-1 mb-2"></i><br>กรุณาเลือกชื่อผู้ป่วยจากเมนูด้านบน</div>';
+            return;
+        }
+        const p = allData[idx]; const d0 = new Date(p[12]);
+        document.getElementById('genDetailArea').innerHTML = '<div class="text-center py-5"><div class="spinner-border text-primary" role="status"></div><div class="mt-2">กำลังโหลดข้อมูล...</div></div>';
+
+        callAPI('loadDetailedGen', { patientName: p[3] }).then(saved => {
+            let months = [], currentMonth = "", spanCount = 0;
+            for(let i=0; i<29; i++){
+                let d = new Date(d0); d.setDate(d.getDate()+i);
+                let mStr = d.toLocaleDateString('th-TH', {month:'short', year:'2-digit'});
+                if(mStr === currentMonth) { spanCount++; } 
+                else {
+                    if(currentMonth !== "") months.push({name: currentMonth, span: spanCount});
+                    currentMonth = mStr; spanCount = 1;
+                }
+            }
+            months.push({name: currentMonth, span: spanCount});
+
+            let monthRow = `<tr><td class="sticky-col">เดือน</td>` + months.map(m => `<td colspan="${m.span}" class="fw-bold" style="background:#f8fafc; color:#0f172a;">${m.name}</td>`).join('') + `</tr>`;
+            let dateRow = `<tr><td class="sticky-col">วันที่</td>` + Array.from({length:29}, (_,i)=>{
+                let d=new Date(d0); d.setDate(d.getDate()+i); return `<td>${d.getDate()}</td>`;
+            }).join('') + `</tr>`;
+            let dayRow = `<tr style="background:#f1f5f9;"><td class="sticky-col">วัน (Day)</td>` + Array.from({length:29}, (_,i)=>`<td class="${[0,3,7,14,21,28].includes(i)?'bg-warning fw-bold':''} text-dark">D${i}</td>`).join('') + `</tr>`;
+            
+            const checkActs = ['มาตรการ (มก.) 33', '(มก.)1ควบคุมโรคเต็มพื้นที่', 'สำรวจ HI โดย อสม. + จนท.', 'สำรวจ HI โดย อสม.', 'พ่นหมอกควัน 0,3,7,14', 'พ่น ULV', 'เปิดประชาคม', 'เปิด EOC ในพื้นที่', 'Big Cleaning', 'นิเทศติดตาม รพ. สสอ.'];
+            let checkActHtml = checkActs.map(act => `
+                <tr><td class="sticky-col">${act}</td>${Array.from({length:29}, (_,i)=>{
+                    const chk = saved.some(s=>s.type=='G1'&&s.day==i&&s.act==act);
+                    return `<td class="cell-click ${chk?'active':''}" data-type="G1" data-day="${i}" data-act="${act}" onclick="this.classList.toggle('active')"></td>`;
+                }).join('')}</tr>
+            `).join('');
+
+            const inputActs = [{ id: 'อื่นๆ ระบุ...', type: 'text', class: 'text-input-act' }, { id: 'HI', type: 'number', class: '' }, { id: 'CI', type: 'number', class: '' }];
+            let inputActHtml = inputActs.map(act => `
+                <tr><td class="sticky-col">${act.id}</td>${Array.from({length:29}, (_,i)=>{
+                    const s = saved.find(x => x.type=='G1' && x.day==i && x.act==act.id);
+                    return `<td class="p-0"><input type="${act.type}" class="cell-input ${act.class}" data-type="G1" data-day="${i}" data-act="${act.id}" value="${s?s.val:''}"></td>`;
+                }).join('')}</tr>
+            `).join('');
+            
+            let gen2Html = `
+            <table class="table-gen mt-4">
+                <tr><th colspan="15" class="bg-danger text-white text-start py-2 px-3 fs-6">📌 Gen 2 (เฝ้าระวังต่อเนื่อง 14 วัน)</th></tr>
+                <tr style="background:#f1f5f9;"><td class="sticky-col fw-bold">วัน (Day)</td>${Array.from({length:14},(_,i)=>`<td class="text-dark">D${i+1}</td>`).join('')}</tr>
+                ${['สำรวจ HI','พ่นสารเคมี'].map(act => `
+                    <tr><td class="sticky-col">${act}</td>${Array.from({length:14},(_,i)=>{
+                        const chk = saved.some(s=>s.type=='G2'&&s.day==i+1&&s.act==act);
+                        return `<td class="cell-click ${chk?'active':''}" data-type="G2" data-day="${i+1}" data-act="${act}" onclick="this.classList.toggle('active')"></td>`;
+                    }).join('')}</tr>
+                `).join('')}
+            </table>`;
+            
+            document.getElementById('genDetailArea').innerHTML = `<table class="table-gen" id="exportTable"><tr><th colspan="30" class="bg-head py-2">📌 Gen 1 (เฝ้าระวัง 0-28 วัน) - ข้อมูลผู้ป่วย: ${p[3]} (ต.${p[9]})</th></tr>${monthRow}${dateRow}${dayRow}${checkActHtml}${inputActHtml}</table>${gen2Html}`;
+        });
+    }
+
+    function exportExcel() {
+        const tableArea = document.getElementById('genDetailArea');
+        if (!tableArea.querySelector('table')) return alert("กรุณาเลือกผู้ป่วยก่อนส่งออก Excel");
+        let wb = XLSX.utils.table_to_book(tableArea, {sheet:"OnePage"});
+        XLSX.writeFile(wb, "OnePage_DengueControl.xlsx");
+    }
+
+    function commitGenData() {
+        const idx = document.getElementById('selPatient').value;
+        if(!idx) return alert("⚠️ กรุณาเลือกผู้ป่วยก่อนบันทึกข้อมูล");
+        const name = allData[idx][3]; const data = [];
+        document.querySelectorAll('.cell-click.active').forEach(el => { data.push({type: el.dataset.type, day: el.dataset.day, act: el.dataset.act, val: 'DONE'}); });
+        document.querySelectorAll('.cell-input').forEach(el => { if(el.value.trim() !== "") data.push({type: el.dataset.type, day: el.dataset.day, act: el.dataset.act, val: el.value.trim()}); });
+
+        const btn = document.querySelector('button[onclick="commitGenData()"]');
+        const oldText = btn.innerHTML; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> กำลังบันทึก...'; btn.disabled = true;
+        callAPI('saveDetailedGen', { patientName: name, activityData: data }).then(msg => { 
+            btn.innerHTML = oldText; btn.disabled = false; alert(msg); 
+        });
+    }
+
+    function updateCharts(s, globalSum) {
+        const dataLabelsConfig = { color: '#fff', font: { weight: 'bold', size: 10 }, formatter: (value) => { return value > 0 ? value : ''; } };
+        const cfg = { maintainAspectRatio: false, plugins: { legend: { display: false }, datalabels: dataLabelsConfig } };
+        
+        if(charts.dx) charts.dx.destroy(); 
+        charts.dx = new Chart(document.getElementById('chartDx'), { type:'pie', data:{labels:['DF','DHF'], datasets:[{data:[s.dx.DF, s.dx.DHF], backgroundColor:['#0ea5e9','#ef4444']}]}, options:{...cfg, plugins:{...cfg.plugins, legend:{display:true, position:'right'}}}});
+        
+        if(charts.gen) charts.gen.destroy();
+        charts.gen = new Chart(document.getElementById('chartGen'), { type:'doughnut', data:{labels:['ชาย','หญิง'], datasets:[{data:[s.gen.ชาย, s.gen.หญิง], backgroundColor:['#3b82f6','#f472b6']}]}, options:cfg});
+        
+        if(charts.tambon) charts.tambon.destroy();
+        charts.tambon = new Chart(document.getElementById('chartTambon'), { type:'bar', data:{labels:Object.keys(s.tambon).map(t=>'ต.'+t), datasets:[{data:Object.values(s.tambon), backgroundColor:'#8b5cf6'}]}, options:cfg});
+
+        if(charts.moo) charts.moo.destroy();
+        charts.moo = new Chart(document.getElementById('chartMoo'), { type:'bar', data:{labels:Object.keys(s.moo).map(m=>'ม.'+m), datasets:[{data:Object.values(s.moo), backgroundColor:'#10b981'}]}, options:cfg});
+        
+        if(charts.job) charts.job.destroy();
+        charts.job = new Chart(document.getElementById('chartJob'), { type:'bar', data:{labels:Object.keys(s.job), datasets:[{data:Object.values(s.job), backgroundColor:'#f43f5e'}]}, options:cfg});
+
+        if(charts.age) charts.age.destroy();
+        charts.age = new Chart(document.getElementById('chartAge'), { type:'bar', data:{labels:['0-15','16-35','36-60','60+'], datasets:[{data:s.age, backgroundColor:'#f59e0b'}]}, options:cfg});
+        
+        if(charts.sumYear) charts.sumYear.destroy();
+        charts.sumYear = new Chart(document.getElementById('sumChartYear'), { type:'bar', data:{labels:Object.keys(globalSum.year), datasets:[{data:Object.values(globalSum.year), backgroundColor:'#4f46e5'}]}, options:cfg});
+
+        const monthNames = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
+        let mData = monthNames.map(m => globalSum.month[m] || 0);
+        if(charts.sumMonth) charts.sumMonth.destroy();
+        charts.sumMonth = new Chart(document.getElementById('sumChartMonth'), { type:'line', data:{labels:monthNames, datasets:[{data:mData, borderColor:'#06b6d4', backgroundColor:'#06b6d4', tension: 0.3, fill:false}]}, options:cfg});
+
+        if(charts.sumTambon) charts.sumTambon.destroy();
+        charts.sumTambon = new Chart(document.getElementById('sumChartTambon'), { type:'bar', data:{labels:Object.keys(globalSum.tambon).map(t=>'ต.'+t), datasets:[{data:Object.values(globalSum.tambon), backgroundColor:'#ec4899'}]}, options:cfg});
+    }
+
+    function saveData() { 
+        const f = document.getElementById('pForm'); 
+        const d = Object.fromEntries(new FormData(f));
+        callAPI('savePatientData', { data: d }).then(msg => { 
+            alert(msg); loadData(); f.reset(); 
+        }); 
+    }
+
+    window.onload = () => { initMap(); loadData(); };
+</script>
+</body>
+</html>
